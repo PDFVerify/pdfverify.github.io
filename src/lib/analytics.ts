@@ -50,12 +50,13 @@ type AnalyticsEvent =
 
 declare global {
   interface Window {
-    dataLayer?: Record<string, unknown>[];
+    dataLayer?: unknown[];
+    gtag?: (...args: unknown[]) => void;
   }
 }
 
 /**
- * Sends anonymous usage events to Google Tag Manager's `dataLayer`.
+ * Sends anonymous usage events directly to Google Analytics 4 (G-XVH072K6FE).
  * Privacy invariant: NEVER include filenames, PDF contents, passwords,
  * signer names, certificate fingerprints, or any personal data.
  */
@@ -63,6 +64,13 @@ export function trackEvent(payload: AnalyticsEvent): void {
   if (typeof window === "undefined") {
     return;
   }
+  const { event, ...params } = payload;
   window.dataLayer = window.dataLayer || [];
-  window.dataLayer.push(payload);
+  if (typeof window.gtag !== "function") {
+    window.gtag = function () {
+      // eslint-disable-next-line prefer-rest-params
+      window.dataLayer?.push(arguments);
+    };
+  }
+  window.gtag("event", event, params);
 }

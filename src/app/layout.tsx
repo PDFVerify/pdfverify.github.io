@@ -12,15 +12,16 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en">
       <body className="min-h-screen bg-slate-50 text-slate-900 antialiased">
-        <Script id="gtm-init" strategy="afterInteractive">
+        <Script id="ga4-init" strategy="afterInteractive">
           {`window.dataLayer = window.dataLayer || [];
-window.dataLayer.push({'gtm.start': new Date().getTime(), event: 'gtm.js'});
 function gtag(){dataLayer.push(arguments);}
-gtag('js', new Date());`}
+window.gtag = gtag;
+gtag('js', new Date());
+gtag('config', 'G-XVH072K6FE');`}
         </Script>
         <Script
           async
-          src="https://www.googletagmanager.com/gtm.js?id=GTM-T3XCTZL9"
+          src="https://www.googletagmanager.com/gtag/js?id=G-XVH072K6FE"
           strategy="afterInteractive"
         />
         {children}
