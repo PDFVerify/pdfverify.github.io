@@ -14,6 +14,7 @@ import {
   Type,
   X,
 } from "lucide-react";
+import { trackEvent } from "@/lib/analytics";
 import { signPdfBytes } from "@/lib/pdf-signer";
 import type {
   SignatureAppearanceMode,
@@ -317,6 +318,10 @@ export function SignPdfModal({
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    trackEvent({
+      event: "pdf_downloaded",
+      download_type: "signed_copy",
+    });
   };
 
   const handleDownloadPem = () => {

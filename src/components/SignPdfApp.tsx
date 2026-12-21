@@ -11,6 +11,11 @@ import { PdfPreview } from "@/components/PdfPreview";
 import { PrivacySection } from "@/components/PrivacySection";
 import { SignPdfModal } from "@/components/SignPdfModal";
 import { TrustStoreModal } from "@/components/TrustStoreModal";
+import {
+  trackEvent,
+  type ValidationFailureReason,
+  type ValidationOutcome,
+} from "@/lib/analytics";
 import { SUPPORTED_INDIA_DOCUMENTS } from "@/lib/crypto/india-cca-registry";
 import {
   loadLocalTrustStore,
@@ -253,6 +258,71 @@ export function SignPdfApp() {
           verification,
         });
         setSessionId((prev) => prev + 1);
+
+        // Anonymous usage events only (no filename, password, content, or signer info).
+        trackEvent({
+          event: "pdf_uploaded",
+          page_count: inspection.pageCount,
+          has_signatures:
+            inspection.signatures.fieldsWithSignatureDictionaryCount > 0,
+          is_password_protected: Boolean(password),
+        });
+        const validationStatus: ValidationOutcome = !verification
+          ? "unsigned"
+          : verification.invalidCount > 0
+            ? "invalid"
+            : verification.validModifiedCount > 0
+              ? "modified"
+              : verification.errorCount > 0
+                ? "error"
+                : verification.unsupportedCount > 0
+                  ? "unsupported"
+                  : verification.validCount > 0
+                    ? "valid"
+                    : "unsigned";
+        const primaryResult =
+          verification?.results.find((r) => r.status === "invalid") ??
+          verification?.results.find((r) => r.status === "unsupported") ??
+          verification?.results.find((r) => r.status === "error") ??
+          verification?.results.find((r) => r.status === "valid-modified") ??
+          verification?.results[0];
+
+        let failureReason: ValidationFailureReason = "none";
+        if (primaryResult && primaryResult.status !== "valid") {
+          if (primaryResult.summary.includes("Web Crypto API requires HTTPS")) {
+            failureReason = "webcrypto_unavailable";
+          } else if (primaryResult.status === "valid-modified") {
+            failureReason = "modified_after_signing";
+          } else if (primaryResult.status === "unsupported") {
+            failureReason =
+              primaryResult.digestCheck.status === "unsupported" ||
+              primaryResult.cryptoCheck.status === "unsupported"
+                ? "unsupported_algorithm"
+                : "unsupported_subfilter";
+          } else if (!primaryResult.byteRangeCheck.valid) {
+            failureReason = "bad_byterange";
+          } else if (primaryResult.digestCheck.status === "mismatch") {
+            failureReason = "digest_mismatch";
+          } else if (primaryResult.cryptoCheck.status === "invalid") {
+            failureReason = "invalid_cms_signature";
+          } else if (primaryResult.certificateChain.status === "chain-invalid") {
+            failureReason = "invalid_chain";
+          } else if (primaryResult.cryptoCheck.status === "missing-cert") {
+            failureReason = "missing_cert";
+          } else {
+            failureReason = "malformed_cms";
+          }
+        }
+
+        trackEvent({
+          event: "pdf_validated",
+          validation_status: validationStatus,
+          signed_field_count: verification?.totalSignedFields ?? 0,
+          failure_reason: failureReason,
+          digest_algorithm: primaryResult?.digestAlgorithm ?? "unknown",
+          signature_algorithm: primaryResult?.signatureAlgorithm ?? "unknown",
+          sub_filter: primaryResult?.subFilter ?? "unknown",
+        });
       } catch (error) {
         if (openedDoc) {
           await destroyPdfDocument(openedDoc);
@@ -334,6 +404,10 @@ export function SignPdfApp() {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+      trackEvent({
+        event: "pdf_downloaded",
+        download_type: "validation_report",
+      });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       setErrorMessage(`Could not generate validation report PDF: ${msg}`);
@@ -384,6 +458,12 @@ export function SignPdfApp() {
         link.click();
         link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 10000);
+        trackEvent({
+          event: "pdf_downloaded",
+          download_type: "display_copy",
+          quality,
+          page_size: pageSize,
+        });
       } catch (error) {
         console.error("[PDFVerify display-copy]", error);
         const msg = error instanceof Error ? error.message : String(error);
@@ -409,6 +489,10 @@ export function SignPdfApp() {
     document.body.appendChild(link);
     link.click();
     link.remove();
+    trackEvent({
+      event: "pdf_downloaded",
+      download_type: "original",
+    });
   }, [selectedPdf]);
 
   return (
